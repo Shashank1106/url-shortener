@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Distributed URL Shortener — Load Balanced Architecture</title>
+<meta name="description" content="A distributed URL shortener with CDN caching, round-robin load balancing, and consistent hash ring storage.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="container">
+
+  <header>
+    <h1>Distributed Shortener</h1>
+    <p>Simulating edge caching, load balancing &amp; consistent hashing in real-time</p>
+    <div class="badge-row">
+      <span class="badge orange">CDN Edge Cache</span>
+      <span class="badge purple">Round-Robin LB</span>
+      <span class="badge cyan">3 Storage Nodes</span>
+    </div>
+    <div class="throughput-bar">
+      <span class="throughput-val" id="throughputVal">0</span>
+      <span class="throughput-lbl">req/s</span>
+    </div>
+  </header>
+
+  <!-- Architecture Diagram -->
+  <div class="card">
+    <h2><span class="icon">🏗</span> Architecture Flow <span style="font-size:.7rem;color:var(--text3);font-weight:400;margin-left:auto">Live — highlights active path</span></h2>
+    <div class="arch-flow">
+      <div class="arch-node" id="archUser"><div class="arch-icon">👤</div>User<div class="arch-label">Request</div></div>
+      <div class="arch-arrow" id="arrowUserCdn">→</div>
+      <div class="arch-node" id="archCDN" style="border-color:rgba(245,158,11,.3)"><div class="arch-icon">🌍</div>CDN<div class="arch-label">Edge Cache</div></div>
+      <div class="arch-arrow" id="arrowCdnLb">→</div>
+      <div class="arch-node" id="archLB" style="border-color:rgba(168,85,247,.3)"><div class="arch-icon">⚖️</div>Load Balancer<div class="arch-label">Round-Robin</div></div>
+      <div class="arch-arrow" id="arrowLbBe">→</div>
+      <div class="arch-group" id="archBackends">
+        <div class="arch-node" style="border-color:rgba(168,85,247,.2)">Backend-1</div>
+        <div class="arch-node" style="border-color:rgba(168,85,247,.2)">Backend-2</div>
+        <div class="arch-node" style="border-color:rgba(168,85,247,.2)">Backend-3</div>
+      </div>
+      <div class="arch-arrow" id="arrowBeStore">→</div>
+      <div class="arch-group" id="archStorage">
+        <div class="arch-node" style="border-color:rgba(6,182,212,.2)">Storage-A</div>
+        <div class="arch-node" style="border-color:rgba(6,182,212,.2)">Storage-B</div>
+        <div class="arch-node" style="border-color:rgba(6,182,212,.2)">Storage-C</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid-2">
+    <!-- Shorten -->
+    <div class="card">
+      <h2><span class="icon">⚡</span> Shorten a URL</h2>
+      <form class="shorten-form" id="shortenForm">
+        <input type="url" id="urlInput" placeholder="https://example.com/very-long-url" required>
+        <button type="submit">Shorten</button>
+      </form>
+      <div class="result" id="result">
+        <a id="shortLink" href="#" target="_blank"></a>
+        <div class="meta">
+          <span id="metaPrimary"></span>
+          <span id="metaReplicas"></span>
+        </div>
+      </div>
+    </div>
+
+    <!-- CDN Cache with Gauge -->
+    <div class="card">
+      <h2><span class="icon">🌍</span> CDN Edge Cache</h2>
+      <div class="cdn-row">
+        <div class="stat-box">
+          <div class="val hit" id="cdnHits">0</div>
+          <div class="lbl">Hits</div>
+        </div>
+        <div class="stat-box">
+          <div class="val miss" id="cdnMisses">0</div>
+          <div class="lbl">Misses</div>
+        </div>
+        <div class="gauge-box">
+          <svg width="100" height="100" viewBox="0 0 100 100">
+            <circle cx="50" cy="50" r="40" fill="none" stroke="var(--surface3)" stroke-width="6"/>
+            <circle id="gaugeCircle" cx="50" cy="50" r="40" fill="none" stroke="var(--green2)" stroke-width="6"
+              stroke-dasharray="251.3" stroke-dashoffset="251.3" stroke-linecap="round"
+              transform="rotate(-90 50 50)" style="transition:stroke-dashoffset .8s ease,stroke .3s"/>
+            <text id="gaugeText" x="50" y="48" text-anchor="middle" fill="var(--green2)" font-size="16" font-weight="800" font-family="JetBrains Mono">0%</text>
+            <text x="50" y="62" text-anchor="middle" fill="var(--text3)" font-size="8" font-family="Inter">HIT RATE</text>
+          </svg>
+        </div>
+      </div>
+      <div style="max-height:80px;overflow-y:auto;margin-bottom:1rem;font-family:'JetBrains Mono';font-size:.8rem;border:1px solid var(--border);border-radius:8px;padding:.5rem;background:var(--surface2)" id="cdnItems">
+        <div class="empty-state" style="padding:1rem">Cache is empty</div>
+      </div>
+      <button class="btn-purge" onclick="purgeCDN()">Purge Cache</button>
+    </div>
+  </div>
+
+  <!-- Live Trace -->
+  <div class="card">
+    <h2><span class="icon">🛰</span> Live Routing Trace</h2>
+    <div class="trace-container" id="traceLog">
+      <div class="empty-state">No requests routed yet. Shorten or visit a URL!</div>
+    </div>
+  </div>
+
+  <!-- System Infrastructure -->
+  <div class="card">
+    <h2><span class="icon">🖥</span> System Infrastructure</h2>
+
+    <!-- Simulate Traffic -->
+    <div class="sim-row">
+      <button class="btn-action" id="simBtn" onclick="simulateTraffic()">🚀 Simulate 15 Requests</button>
+      <span class="sim-status" id="simStatus">Click to demo round-robin load distribution</span>
+    </div>
+
+    <h3 style="font-size:.85rem;color:var(--text3);text-transform:uppercase;letter-spacing:.05em;margin-bottom:.75rem">Backend Servers (Load Balanced)</h3>
+    <div class="nodes-grid" id="backendsGrid"></div>
+
+    <h3 style="font-size:.85rem;color:var(--text3);text-transform:uppercase;letter-spacing:.05em;margin-bottom:.75rem">Storage Nodes (Consistent Hash Ring)</h3>
+    <div class="nodes-grid" id="storageGrid"></div>
+
+    <!-- Hash Ring Visualizer -->
+    <div class="ring-container">
+      <svg id="hashRingSvg" width="200" height="200" viewBox="0 0 200 200"></svg>
+    </div>
+  </div>
+
+  <div class="grid-2">
+    <!-- URL History -->
+    <div class="card">
+      <h2><span class="icon">📋</span> Shortened URLs</h2>
+      <div style="overflow-x:auto">
+        <table>
+          <thead><tr><th>Short</th><th>Target URL</th><th>Nodes</th></tr></thead>
+          <tbody id="urlTable"><tr><td colspan="3" class="empty-state">No URLs</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Event Log -->
+    <div class="card">
+      <h2><span class="icon">📡</span> Event Log</h2>
+      <div class="log-box" id="logBox">Waiting for events…</div>
+    </div>
+  </div>
+
+</div>
+<script src="/static/app.js"></script>
+</body>
+</html>
